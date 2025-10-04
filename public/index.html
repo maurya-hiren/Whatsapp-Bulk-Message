@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>WhatsApp Bot Control Panel</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="./css/index.css">
+</head>
+<body>
+  <header>
+    <span>WhatsApp Panel</span>
+    <div id="status-indicator">🔄 Checking...</div>
+  </header>
+
+  <div class="container">
+    <div class="sidebar">
+      <div id="qr-section">
+        <p id="status-text">Linking device... Please scan the QR</p>
+        <center><img id="qr-img" src="" alt="Scan QR Code" /></center> 
+      </div>
+
+      <div id="profile-section" style="display: none; align-items: center; flex-direction: column;">
+        <p style="color: #25d366; font-weight: bold; margin-bottom: 10px;">✅ Device linked successfully</p>
+        <img id="profile-pic" class="profile-photo" src="" alt="Profile Picture" />
+        <div class="profile-info">
+          <p><strong>Name:</strong> <span id="connected-name"></span></p>
+          <p><strong>Number:</strong> <span id="connected-number"></span></p>
+          <p><strong>About:</strong> <span id="connected-about"></span></p>
+        </div>
+        <button class="logout-btn" onclick="logout()">🚪 Logout</button>
+      </div>
+
+      <div class="sidebar-info">
+        <p><strong>WhatsApp Bot Info</strong></p>
+        <p>
+          ✅ Schedule personalized messages<br>
+          🔄 Auto reconnect on logout<br>
+          🧠 Multi-device handling<br>
+          📋 Bulk message input<br>
+          ⏱️ Set custom frequency<br>
+          📡 Real-time QR refresh<br>
+          💬 Secure API-based delivery
+        </p>
+        <p style="font-size: 11px; color: #ddd;">Powered by <strong>AutoPilotX</strong></p>
+      </div>
+    </div>
+
+    <div class="main-content" id="main-content">
+      <div id="main-mask" class="disconnected-mask" style="display: none;">
+        🔒 Connect to WhatsApp to enable this panel
+      </div>
+
+      <div class="sticky-header">
+        <h2>Message Scheduler</h2>
+        <div class="buttons">
+          <button onclick="addRow()">➕ Add More</button>
+          <button onclick="submitTasks()">🚀 Send All</button>
+        </div>
+      </div>
+
+      <div style="margin-top: 10px; display: flex; align-items: center; gap: 10px;">
+        <input type="file" id="excelInput" accept=".xlsx, .xls" />
+        <button onclick="uploadExcel()">📥 Upload Excel</button>
+        <button onclick="downloadTemplate()">📄 Download Template</button>
+      </div>
+
+      <table id="task-table">
+        <thead>
+          <tr>
+            <th>WhatsApp Number</th>
+            <th>Message</th>
+            <th>Frequency (sec)</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="task-body">
+          <tr>
+            <td><input type="text" class="number" placeholder="e.g. 919876543210" /></td>
+            <td><input type="text" class="message" placeholder="Your message" /></td>
+            <td><input type="number" class="frequency" placeholder="10" /></td>
+            <td><button onclick="deleteRow(this)">❌</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer>
+    © 2025 AutoPilotX • WhatsApp Bot Engine
+  </footer>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+<div id="progress-bar-wrapper">
+  <div class="progress-track">
+    <div id="progress-bar"></div>
+  </div>
+  <div id="progress-label">Progress: 0%</div>
+</div>
+
+
+  <script>
+    async function fetchQR() {
+      const res = await fetch('/qr');
+      const data = await res.json();
+      const qrImg = document.getElementById('qr-img');
+      const statusText = document.getElementById('status-text');
+      const profileSection = document.getElementById('profile-section');
+
+      if (data.connected) {
+        qrImg.style.display = 'none';
+        statusText.style.display = 'none';
+        profileSection.style.display = 'flex';
+        if (data.profilePic) document.getElementById('profile-pic').src = data.profilePic;
+        document.getElementById('connected-name').innerText = data.user?.name || 'N/A';
+        document.getElementById('connected-number').innerText = data.realNumber || 'Unknown';
+        document.getElementById('connected-about').innerText = data.about || '(empty)';
+      } else {
+        qrImg.style.display = 'block';
+        qrImg.src = data.qr || '';
+        statusText.style.display = 'block';
+        profileSection.style.display = 'none';
+      }
+    }
+
+    async function updateStatus() {
+      const res = await fetch('/status');
+      const data = await res.json();
+      const statusBox = document.getElementById('status-indicator');
+      const mainMask = document.getElementById('main-mask');
+      statusBox.innerText = data.connected ? '🟢 Connected' : '🔴 Disconnected';
+      if (mainMask) mainMask.style.display = data.connected ? 'none' : 'flex';
+    }
+
+    async function logout() {
+      const res = await fetch('/logout');
+      const data = await res.json();
+      showToast(data.status || "Logged out", "info");
+      location.reload();
+    }
+
+    function addRow() {
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td><input type="text" class="number" placeholder="e.g. 919876543210" /></td>
+        <td><input type="text" class="message" placeholder="Your message" /></td>
+        <td><input type="number" class="frequency" placeholder="10" /></td>
+        <td><button onclick="deleteRow(this)">❌</button></td>
+      `;
+      document.getElementById('task-body').appendChild(row);
+    }
+
+    function deleteRow(btn) {
+      btn.closest('tr').remove();
+    }
+
+    // async function submitTasks() {
+    //   const tasks = [];
+    //   document.querySelectorAll('#task-body tr').forEach(row => {
+    //     tasks.push({
+    //       number: row.querySelector('.number').value,
+    //       message: row.querySelector('.message').value,
+    //       frequency: parseInt(row.querySelector('.frequency').value) || 0
+    //     });
+    //   });
+
+    //   const res = await fetch('/send-multiple', {
+    //     method: 'POST',
+    //     headers: { 'Content-Type': 'application/json' },
+    //     body: JSON.stringify({ tasks })
+    //   });
+
+    //   const data = await res.json();
+    //   showToast(data.status, data.status.includes("success") ? "success" : "error");
+    // }
+
+    async function submitTasks() {
+  const sendBtn = document.querySelector('.buttons button:nth-child(2)');
+  sendBtn.disabled = true;
+  sendBtn.innerText = 'Processing...';
+
+  showToast("🔍 Filtering data...", "info");
+
+  let tasks = [];
+  document.querySelectorAll('#task-body tr').forEach(row => {
+    const number = row.querySelector('.number').value.trim();
+    const message = row.querySelector('.message').value.trim();
+    const frequency = parseInt(row.querySelector('.frequency').value) || 0;
+
+    if (number && message) {
+      tasks.push({ number, message, frequency });
+    }
+  });
+
+  showToast("🧼 Cleaning numbers...", "info");
+
+  // Cleaning numbers
+  tasks = tasks.map(task => ({
+    ...task,
+    number: task.number.replace(/\D/g, '').replace(/^0/, '').replace(/^(\d{10})$/, '91$1')
+  }));
+
+  showToast("✅ Validating WhatsApp numbers...", "info");
+
+  // Validate each number using your backend API (replace `/validate-number`)
+  let validTasks = [];
+  for (let i = 0; i < tasks.length; i++) {
+    const res = await fetch('/validate-number', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number: tasks[i].number })
+    });
+    const data = await res.json();
+    if (data.valid) {
+      validTasks.push(tasks[i]);
+    }
+    updateProgress((i + 1) / tasks.length * 100, 'Validating...');
+  }
+
+  if (validTasks.length === 0) {
+    showToast("❌ No valid WhatsApp numbers found!", "error");
+    sendBtn.disabled = false;
+    sendBtn.innerText = '🚀 Send All';
+    return;
+  }
+
+  showToast(`📨 Sending ${validTasks.length} messages...`, "info");
+
+  for (let i = 0; i < validTasks.length; i++) {
+    const task = validTasks[i];
+    await fetch('/send-message', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(task)
+    });
+    updateProgress((i + 1) / validTasks.length * 100, 'Sending...');
+    await new Promise(resolve => setTimeout(resolve, task.frequency * 1000));
+  }
+
+  showToast("✅ All messages sent!", "success");
+  sendBtn.disabled = false;
+  sendBtn.innerText = '🚀 Send All';
+}
+
+
+    function uploadExcel() {
+      const fileInput = document.getElementById('excelInput');
+      const file = fileInput.files[0];
+      if (!file) return showToast("Please select an Excel file first.", "error");
+
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+
+        document.getElementById('task-body').innerHTML = '';
+        for (let i = 1; i < rows.length; i++) {
+          const [number, message, frequency] = rows[i];
+          const row = document.createElement('tr');
+          row.innerHTML = `
+            <td><input type="text" class="number" value="${number || ''}" /></td>
+            <td><input type="text" class="message" value="${message || ''}" /></td>
+            <td><input type="number" class="frequency" value="${frequency || 0}" /></td>
+            <td><button onclick="deleteRow(this)">❌</button></td>
+          `;
+          document.getElementById('task-body').appendChild(row);
+        }
+
+        showToast("✅ Excel data loaded successfully!", "success");
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function downloadTemplate() {
+      const wb = XLSX.utils.book_new();
+      const ws_data = [
+        ['Number', 'Message', 'Frequency'],
+        ['919876543210', 'Hello!', '5'],
+        ['919812345678', 'Reminder message', '10']
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(ws_data);
+      XLSX.utils.book_append_sheet(wb, ws, 'Template');
+      XLSX.writeFile(wb, 'template.xlsx');
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = `toast ${type}`;
+      toast.innerText = message;
+      container.appendChild(toast);
+      setTimeout(() => toast.remove(), 4000);
+    }
+
+    setInterval(fetchQR, 2000);
+    setInterval(updateStatus, 5000);
+
+function updateProgress(percent, label = 'Processing') {
+  const wrapper = document.getElementById('progress-bar-wrapper');
+  const bar = document.getElementById('progress-bar');
+  const labelEl = document.getElementById('progress-label');
+
+  wrapper.style.display = 'block';
+  bar.style.width = `${percent}%`;
+  labelEl.innerText = `${label}: ${Math.round(percent)}%`;
+
+  if (percent >= 100) {
+    setTimeout(() => {
+      wrapper.style.display = 'none';
+    }, 3000);
+  }
+}
+
+
+  </script>
+</body>
+</html>
